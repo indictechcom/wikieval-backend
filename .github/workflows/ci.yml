@@ -1,0 +1,35 @@
+name: Backend CI & Beta Deploy
+
+on:
+  pull_request:
+    branches: [beta, main]
+  push:
+    branches: [beta, main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt tzdata
+      - run: |
+          cp config.yaml.bak config.yaml
+          sed -i 's/^CONSUMER_KEY:.*/CONSUMER_KEY: dummy_key/' config.yaml
+          sed -i 's/^CONSUMER_SECRET:.*/CONSUMER_SECRET: dummy_secret/' config.yaml
+      - run: pytest
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy Beta to Toolforge
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: login.toolforge.org
+          username: ${{ secrets.TOOLFORGE_USER }}
+          key: ${{ secrets.TOOLFORGE_SSH_KEY }}
+          script: true

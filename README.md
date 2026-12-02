@@ -1,6 +1,7 @@
 # WikiEval
 
 **Live: [wikieval.toolforge.org](https://wikieval.toolforge.org/)**
+**Beta: [wikieval-beta.toolforge.org](https://wikieval-beta.toolforge.org/)**
 
 WikiEval is a platform for running **Wikimedia article-writing contests** — the
 kind organized for edit-a-thons, WikiProjects, and outreach campaigns. Organizers
@@ -58,3 +59,10 @@ frontend.
 The full HTTP API — every endpoint, request/response shape, and status code — is
 documented in **[api.md](api.md)**. All bodies are JSON; auth is via the session
 cookie set by MediaWiki OAuth.
+
+## Branching & Release Workflow
+
+- **`main`** is protected and serves the live production instance (`wikieval.toolforge.org`). Do not open feature PRs directly against `main`.
+- **`beta`** is the active integration branch deployed to `wikieval-beta.toolforge.org`.
+- Open all feature and bugfix pull requests (`feat/<name>` or `<fork>/<name>`) against **`beta`**.
+- Periodically, tested changes on `beta` are merged into `main` for a new production release.
