@@ -1,0 +1,108 @@
+name: Deploy service
+run-name: Deploy backend ${{ github.ref_name }} to Toolforge
+
+# Manual only: Actions tab -> "Deploy service" -> Run workflow -> pick a branch.
+#
+# Toolforge always builds the machine-written DEPLOY_BRANCH (see
+# toolforge.yaml); nobody pushes to it by hand. This workflow snapshots the
+# chosen branch onto it, keeps the frontend build
+# that is already there, and asks Toolforge to build and restart.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One deploy at a time; a second run waits instead of racing the first.
+concurrency:
+  group: toolforge-deploy
+  cancel-in-progress: false
+
+env:
+  TOOL_NAME: wikieval-dev
+  # Must match build.ref in toolforge.yaml.
+  DEPLOY_BRANCH: auto-deploy/wikieval-dev
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Holds TOOLFORGE_DEPLOY_TOKEN. Add required reviewers to this environment
+    # to restrict who can deploy.
+    environment: toolforge
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Update the deploy branch
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          tip=""
+          have_frontend=false
+          if git fetch --quiet --depth=1 origin "refs/heads/${DEPLOY_BRANCH}" 2>/dev/null; then
+            tip=$(git rev-parse FETCH_HEAD)
+            if git cat-file -e "$tip:.frontend-version" 2>/dev/null; then
+              have_frontend=true
+            fi
+          fi
+
+          # The deploy branch never carries workflow files: GITHUB_TOKEN is not
+          # allowed to push changes to them, and Toolforge does not need them.
+          git rm -r --quiet .github
+
+          if $have_frontend; then
+            # Keep the frontend build published by the frontend repo's workflow.
+            git rm -r --quiet --ignore-unmatch static templates/index.html
+            git checkout "$tip" -- static templates/index.html .frontend-version
+            echo "Frontend: $(cat .frontend-version)"
+          else
+            echo "::warning::No frontend build on the deploy branch yet. Run 'Deploy service' in wikieval-frontend after this finishes."
+          fi
+
+          git add -A
+          # The previous deploy commit (if any) is the parent, so the push is a
+          # plain fast-forward.
+          commit=$(git commit-tree "$(git write-tree)" ${tip:+-p "$tip"} \
+            -m "Deploy backend ${REF_NAME}@${GITHUB_SHA::7}")
+          git push origin "$commit:refs/heads/${DEPLOY_BRANCH}"
+
+      - name: Deploy on Toolforge
+        env:
+          TOOLFORGE_DEPLOY_TOKEN: ${{ secrets.TOOLFORGE_DEPLOY_TOKEN }}
+          DESCRIPTION: backend ${{ github.ref_name }}@${{ github.sha }} by ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TOOLFORGE_DEPLOY_TOKEN" ]; then
+            echo "::error::TOOLFORGE_DEPLOY_TOKEN secret is not set (environment: toolforge)."
+            exit 1
+          fi
+          api="https://api.svc.toolforge.org/components/v1/tool/${TOOL_NAME}/deployment"
+
+          created=$(jq --null-input --arg description "$DESCRIPTION" '{$description}' \
+            | curl -sS --fail-with-body -X POST --json @- "${api}?token=${TOOLFORGE_DEPLOY_TOKEN}")
+          deploy_id=$(jq -r '.data.deploy_id' <<<"$created")
+          echo "Deployment ${deploy_id} created"
+
+          # Up to 30 minutes for the build and restart.
+          for _ in $(seq 1 180); do
+            sleep 10
+            current=$(curl -sS --fail-with-body "${api}/${deploy_id}?token=${TOOLFORGE_DEPLOY_TOKEN}")
+            status=$(jq -r '.data.status' <<<"$current")
+            echo "${status}: $(jq -r '.data.long_status' <<<"$current")"
+            case "$status" in
+              pending|running) ;;
+              successful)
+                echo "Deployed: https://${TOOL_NAME}.toolforge.org/"
+                exit 0 ;;
+              *)
+                jq '.data | {status, long_status, builds, runs}' <<<"$current"
+                echo "::error::Toolforge deployment ${deploy_id} ended as ${status}."
+                exit 1 ;;
+            esac
+          done
+          echo "::error::Timed out waiting for Toolforge deployment ${deploy_id}."
+          exit 1
