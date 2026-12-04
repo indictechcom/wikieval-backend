@@ -23,16 +23,52 @@ from utils.wiki import getHeader
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = Flask(__name__)
+# The built frontend (templates/index.html + static/) normally sits next to this
+# file. FRONTEND_DIR points Flask at another directory holding those two
+# folders, e.g. the tool's NFS home when the backend runs from a container
+# image that does not contain the frontend build.
+frontend_dir = os.environ.get('FRONTEND_DIR')
+if frontend_dir:
+    app = Flask(
+        __name__,
+        template_folder=os.path.join(frontend_dir, 'templates'),
+        static_folder=os.path.join(frontend_dir, 'static'),
+    )
+else:
+    app = Flask(__name__)
 
-# Load configuration from YAML file
+# Production defaults; config.yaml and the environment override them below.
+app.config.update(
+    ENV='prod',
+    OAUTH_MWURI='https://meta.wikimedia.org/w',
+    SESSION_COOKIE_SECURE=True,
+    SESSION_REFRESH_EACH_REQUEST=False,
+    PREFERRED_URL_SCHEME='https',
+    SQLALCHEMY_TRACK_MODIFICATIONS=False,
+)
+
+# Load configuration from YAML file. The file is gitignored, so it is absent
+# from a container image built from the repository (Toolforge Build Service);
+# there the settings come from environment variables instead.
 root_dir = os.path.dirname(__file__)
-app.config.update(yaml.safe_load(open(os.path.join(root_dir, 'config.yaml'))))
+config_path = os.path.join(root_dir, 'config.yaml')
+if os.path.exists(config_path):
+    with open(config_path) as config_file:
+        app.config.update(yaml.safe_load(config_file) or {})
 
-# Allow the database URL to be overridden via env (used by tests/CI so they
-# never touch the real database). Must be applied before db.init_app below.
-if os.environ.get('DATABASE_URL'):
-    app.config['SQLALCHEMY_DATABASE_URI'] = os.environ['DATABASE_URL']
+# Environment overrides (`toolforge envvars create NAME`). DATABASE_URL is also
+# used by tests/CI so they never touch the real database. Must be applied
+# before db.init_app below.
+for env_name, config_key in (
+    ('APP_ENV', 'ENV'),
+    ('SECRET_KEY', 'SECRET_KEY'),
+    ('CONSUMER_KEY', 'CONSUMER_KEY'),
+    ('CONSUMER_SECRET', 'CONSUMER_SECRET'),
+    ('OAUTH_MWURI', 'OAUTH_MWURI'),
+    ('DATABASE_URL', 'SQLALCHEMY_DATABASE_URI'),
+):
+    if os.environ.get(env_name):
+        app.config[config_key] = os.environ[env_name]
 
 # MySQL closes idle connections after `wait_timeout`, so a pooled connection
 # can be dead by the next request ("MySQL server has gone away", error 2006).
