@@ -4,9 +4,10 @@ run-name: Deploy backend ${{ github.ref_name }} to Toolforge
 # Manual only: Actions tab -> "Deploy service" -> Run workflow -> pick a branch.
 #
 # Toolforge always builds the machine-written DEPLOY_BRANCH (see
-# toolforge.yaml); nobody pushes to it by hand. This workflow snapshots the
-# chosen branch onto it, keeps the frontend build
-# that is already there, and asks Toolforge to build and restart.
+# toolforge.yaml); nobody pushes to it by hand. It holds a single commit that
+# every deploy replaces. This workflow snapshots the chosen branch onto it,
+# keeps the frontend build that is already there, and asks Toolforge to build
+# and restart.
 on:
   workflow_dispatch:
 
@@ -58,17 +59,25 @@ jobs:
             # Keep the frontend build published by the frontend repo's workflow.
             git rm -r --quiet --ignore-unmatch static templates/index.html
             git checkout "$tip" -- static templates/index.html .frontend-version
-            echo "Frontend: $(cat .frontend-version)"
+            frontend_version=$(cat .frontend-version)
+            echo "Frontend: ${frontend_version}"
           else
+            frontend_version="none yet"
             echo "::warning::No frontend build on the deploy branch yet. Run 'Deploy service' in wikieval-frontend after this finishes."
           fi
 
+          echo "${REF_NAME}@${GITHUB_SHA}" > .backend-version
           git add -A
-          # The previous deploy commit (if any) is the parent, so the push is a
-          # plain fast-forward.
-          commit=$(git commit-tree "$(git write-tree)" ${tip:+-p "$tip"} \
-            -m "Deploy backend ${REF_NAME}@${GITHUB_SHA::7}")
-          git push origin "$commit:refs/heads/${DEPLOY_BRANCH}"
+
+          # A parentless commit replaces the previous one, so the branch never
+          # accumulates history. The lease makes the push fail, instead of
+          # overwriting, if another deploy moved the branch in the meantime.
+          commit=$(git commit-tree "$(git write-tree)" \
+            -m "Deploy backend ${REF_NAME}@${GITHUB_SHA::7}" \
+            -m "backend: $(cat .backend-version)" \
+            -m "frontend: ${frontend_version}")
+          git push --force-with-lease="refs/heads/${DEPLOY_BRANCH}:${tip}" \
+            origin "$commit:refs/heads/${DEPLOY_BRANCH}"
 
       - name: Deploy on Toolforge
         env:
