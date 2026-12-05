@@ -54,8 +54,12 @@ def fetch_revision_history(base_url, title, start=None, end=None, user=None):
     revisions = []
     cont = {}
     while True:
-        data = requests.get(api, params={**params, **cont},
-                            headers={"User-Agent": USER_AGENT}, timeout=HTTP_TIMEOUT).json()
+        response = requests.get(api, params={**params, **cont},
+                                headers={"User-Agent": USER_AGENT}, timeout=HTTP_TIMEOUT)
+        response.raise_for_status()
+        data = response.json()
+        if "error" in data:
+            raise ValueError("Could not fetch revision history")
         pages = data.get("query", {}).get("pages", [])
         if not pages or pages[0].get("missing"):
             raise ValueError(f"Article not found: {title}")

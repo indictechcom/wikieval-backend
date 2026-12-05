@@ -17,6 +17,9 @@ class _FakeResp:
     def json(self):
         return self._data
 
+    def raise_for_status(self):
+        pass
+
 
 def _mock_get(monkeypatch, response, captured):
     def fake_get(url, params=None, headers=None, timeout=None):

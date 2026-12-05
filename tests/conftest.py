@@ -59,7 +59,7 @@ def client(app):
 
 
 @pytest.fixture(autouse=True)
-def stub_mediawiki(monkeypatch):
+def stub_mediawiki(monkeypatch, request):
     """Stub the MediaWiki fetch so tests never hit the network.
 
     Returns deterministic metadata derived from the link.
@@ -92,6 +92,8 @@ def stub_mediawiki(monkeypatch):
             {"user": user or "MockCreator", "words_added": 250, "words_net": 220},
         ]}
     monkeypatch.setattr(delta_module, "analyze", fake_analyze)
+    if request.node.path.name != 'test_editor_images.py':
+        monkeypatch.setattr("services.editor_images.count_added", lambda *args: 2)
 
 
 @pytest.fixture()

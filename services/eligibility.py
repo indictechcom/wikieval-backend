@@ -56,7 +56,7 @@ CATALOG = [
         "type": "number",
         "unit": "images",
         "default": 0,
-        "description": "Article must embed at least this many images.",
+        "description": "The submitter must add at least this many images during the campaign.",
     },
     {
         "key": "allowed_submission_type",
@@ -139,7 +139,9 @@ def _check_min_refs(value, metadata, ctx):
 
 
 def _check_min_images(value, metadata, ctx):
-    if value and (metadata.get("image_count") or 0) < value:
+    if value and metadata.get("image_count") is None:
+        raise ValueError("Could not determine the images added; please try again")
+    if value and metadata["image_count"] < value:
         raise ValueError(f"Article must have at least {value} images")
 
 

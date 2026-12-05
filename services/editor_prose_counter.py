@@ -245,7 +245,8 @@ def fetch_wikitext_batch(base_url, revids):
         for page in data.get("query", {}).get("pages", []):
             for rev in page.get("revisions", []):
                 content = (rev.get("slots", {}).get("main", {}) or {}).get("content")
-                out[rev["revid"]] = content or ""
+                if content is not None:
+                    out[rev["revid"]] = content
     return out
 
 

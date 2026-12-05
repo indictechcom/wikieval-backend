@@ -554,7 +554,8 @@ verbatim from the evaluation step:
 | `creator`, `creator_id` | first-revision author (page creator) |
 | `created_at` | creation timestamp (ISO 8601) |
 | `ref_new_count`, `ref_reused_count` | references — unique vs reused (XTools) |
-| `image_count` | files embedded on the page (MediaWiki `prop=images`) |
+| `image_count` | unique existing images added by the submitter during the campaign and still attributed to them in the evaluated revision; `null` when unavailable. Explicit file links, galleries and common image parameters are supported; older submissions may contain page-wide counts |
+| `image_count_scope` | `submitter_campaign` for the campaign-relative count; absent on older submissions |
 | `outgoing_links`, `incoming_links` | mainspace links out / in — full counts (XTools) |
 
 Stats marked *(XTools)* come from the [XTools](https://xtools.wmcloud.org) API;

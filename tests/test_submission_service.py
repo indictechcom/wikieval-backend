@@ -128,6 +128,27 @@ def test_evaluate_includes_submitter_contribution(db):
     assert contrib == {"words_added": 250, "words_net": 220}
 
 
+def test_image_minimum_uses_contributor_count(db, monkeypatch):
+    _creator, contest = active_contest(db, eligibility_rules={"min_image_count": 1})
+    monkeypatch.setattr("services.editor_images.count_added", lambda *args: 0)
+    with pytest.raises(ValueError, match="at least 1 images"):
+        evaluate_article(contest, ARTICLE, submitter="Alice")
+    monkeypatch.setattr("services.editor_images.count_added", lambda *args: 1)
+    result = evaluate_article(contest, ARTICLE, submitter="Alice")
+    assert result["article_metadata"]["image_count"] == 1
+
+
+def test_unavailable_images_only_block_when_required(db, monkeypatch):
+    def fail(*args):
+        raise ValueError('network unavailable')
+    monkeypatch.setattr('services.editor_images.count_added', fail)
+    _creator, contest = active_contest(db)
+    assert evaluate_article(contest, ARTICLE, submitter='Alice')['article_metadata']['image_count'] is None
+    contest.eligibility_rules = {'min_image_count': 1}
+    with pytest.raises(ValueError, match='Could not determine the images'):
+        evaluate_article(contest, ARTICLE, submitter='Alice')
+
+
 def test_submitter_contribution_zero_when_no_edits_in_window(db, monkeypatch):
     # The engine returns no users (submitter made no edits) -> {added:0, net:0}.
     _creator, contest = active_contest(db)
