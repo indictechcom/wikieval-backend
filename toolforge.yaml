@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://gitlab.wikimedia.org/repos/cloud/toolforge/components-api/-/raw/main/openapi/tool-config-schema.json
+#
+# Toolforge deployment config for https://wikieval-dev.toolforge.org
+# Load it once on Toolforge with:  toolforge config create toolforge.yaml
+#
+# The image is always built from the `auto-deploy/wikieval-dev` branch, which is
+# machine-written: never push to it or open pull requests against it. It is
+# updated only by the "Deploy service" GitHub Actions workflows (this repo and
+# wikieval-frontend): it holds the backend branch being deployed plus the
+# built frontend in templates/index.html and static/.
+config_version: v1beta1
+components:
+  web:
+    component_type: webservice
+    build:
+      repository: https://github.com/indictechcom/wikieval-backend
+      ref: auto-deploy/wikieval-dev
+    run:
+      # The start command is the `web` entry of the Procfile.
+      port: 8000
+      health_check_http: /
+      # Mounts the tool's home so the review audit log (REVIEW_LOG_PATH)
+      # survives restarts.
+      mount: all
